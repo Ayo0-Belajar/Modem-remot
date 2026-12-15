@@ -1,0 +1,114 @@
+PANDUAN MODEMREMOTE DARI HP SAJA (TANPA LAPTOP)
+===============================================
+
+Urutan besarnya ada 3 tahap:
+A. Upload kode ke GitHub  -> GitHub otomatis membuat APK-nya
+B. Deploy relay gratis ke Cloudflare -> dapat alamat wss://...
+C. Pasang APK di HP modem + HP viewer -> tes restart
+
+Siapkan: akun GitHub gratis dan akun Cloudflare gratis.
+Keduanya bisa dibuat dari browser HP, tanpa kartu kredit.
+
+
+TAHAP A — GITHUB (SEKALIGUS MEMBUAT APK)
+---------------------------------------
+1. Ekstrak ModemRemote-source-v2.zip di HP.
+2. Buka github.com di browser, login, buat repository baru:
+   nama misalnya: modemremote
+   pilih Public atau Private (keduanya bisa), lalu Create repository.
+3. Di repo baru itu ketuk "uploading an existing file" atau
+   Add file > Upload files.
+4. PENTING soal struktur: yang di-upload adalah ISI folder ModemRemote,
+   bukan foldernya. Di halaman utama repo harus langsung terlihat:
+       app   relay   relay-cloudflare   gradle   README.md
+   BUKAN satu folder bernama ModemRemote. Kalau salah, APK tidak dibuat
+   dan Cloudflare tidak menemukan relay-nya.
+5. Kalau folder .github tidak ikut ter-upload (di HP folder berawalan
+   titik sering tersembunyi), buat manual:
+   Add file > Create new file, pada kolom nama ketik persis:
+       .github/workflows/android.yml
+   lalu tempel isi file android.yml yang ada di panduan ini di bawah,
+   kemudian Commit changes.
+6. Buka tab Actions di repo. Tunggu proses "Android" selesai
+   (tanda centang hijau).
+7. Ketuk proses yang selesai itu, gulir ke bawah ke bagian Artifacts,
+   unduh "app-debug". Itu file zip berisi app-debug.apk.
+   Ekstrak, APK itulah yang dipasang di kedua HP.
+
+Isi .github/workflows/android.yml (kalau perlu dibuat manual):
+
+name: Android
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v3
+      - run: ./gradlew lintDebug assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+
+
+TAHAP B — RELAY GRATIS CLOUDFLARE
+---------------------------------
+1. Buka dash.cloudflare.com, login.
+2. Menu Workers & Pages > Create > Workers > Connect to Git.
+3. Hubungkan akun GitHub, pilih repo modemremote tadi.
+4. Isi pengaturannya:
+       Root directory : relay-cloudflare
+       Deploy command : npx wrangler deploy
+   (Build command dikosongkan saja bila diminta.)
+5. Deploy, tunggu sampai selesai. Cloudflare memberi alamat seperti:
+       https://modemremote-relay.<nama-anda>.workers.dev
+6. Cek dari browser HP, buka alamat itu ditambah /health :
+       https://modemremote-relay.<nama-anda>.workers.dev/health
+   Harus tampil {"ok":true,...}. Kalau tampil, relay sudah online.
+7. Alamat yang dimasukkan ke aplikasi (ganti https jadi wss, tambah /ws):
+       wss://modemremote-relay.<nama-anda>.workers.dev/ws
+
+
+TAHAP C — PASANG DAN TES DI DUA HP
+----------------------------------
+HP modem (Host), syarat Android 11 ke atas:
+1. Pasang app-debug.apk (izinkan "install dari sumber tidak dikenal"
+   bila HP meminta).
+2. Buka ModemRemote, pilih mode Host.
+3. Isi alamat relay wss://.../ws dari Tahap B, buat PIN 6 digit.
+   PIN ini kunci masuk viewer, jangan dibagikan ke siapa pun.
+4. Aktifkan izin Aksesibilitas untuk ModemRemote di Pengaturan HP
+   (ini yang membuat layar bisa dilihat dan disentuh dari jauh).
+5. Atur baterai ModemRemote ke "Tidak dibatasi", dan bila ada menu
+   "Mulai otomatis / Auto-start" di HP itu, aktifkan untuk ModemRemote.
+   Ini penting agar setelah restart aplikasi jalan lagi sendiri.
+6. Nyalakan hotspot HP modem seperti biasa, lalu aktifkan Host
+   sampai notifikasi permanen ModemRemote muncul.
+
+HP Bang Imam (Viewer):
+1. Pasang APK yang sama, pilih mode Viewer.
+2. Isi alamat relay yang sama persis, masukkan PIN 6 digit tadi.
+3. Layar HP modem harus tampil. Coba ketuk dan geser dari viewer.
+
+Tes penentu (lakukan berurutan):
+1. Matikan Wi-Fi di HP viewer, pakai data seluler saja, sambungkan lagi.
+   Kalau tetap bisa, berarti remot dari mana saja sudah jalan.
+2. Dari viewer ketuk tombol Daya, restart HP modem dari dialog itu.
+3. Tunggu HP modem menyala lagi. Tanpa menyentuh HP modem dan tanpa
+   pairing ulang, sambungkan lagi dari viewer.
+4. Cek HP/perangkat yang tersambung ke router rumah: internetnya
+   harus kembali jalan, dan hotspot tidak terganggu.
+
+Kalau ada langkah yang macet, kirim screenshot layarnya ke Kang Mus
+(tutupi PIN-nya), nanti kita urai dari titik macetnya.

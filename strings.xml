@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ModemRemote</string>
+    <string name="accessibility_label">ModemRemote Kontrol Layar</string>
+    <string name="accessibility_description">Mengirim tangkapan layar HP modem ini ke viewer yang Anda izinkan dengan PIN, dan menjalankan ketukan atau geseran dari viewer. Hanya aktif bila Anda menyalakannya sendiri di Pengaturan Aksesibilitas. Matikan kapan saja untuk menghentikan kontrol jarak jauh.</string>
+</resources>
