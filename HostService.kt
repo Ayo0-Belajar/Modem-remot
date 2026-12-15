@@ -22,6 +22,7 @@ import id.modemremote.core.Prefs
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -38,9 +39,10 @@ class HostService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
-    private val client = OkHttpClient.Builder()
-        .pingInterval(20, TimeUnit.SECONDS)
-        .build()
+    // Tanpa pingInterval protokol: relay Cloudflare (hibernasi) tidak
+    // membalas ping frame, koneksi putus tiap 20 detik. Heartbeat teks
+    // "ping" di scheduleStatus yang dijawab otomatis "pong" oleh relay.
+    private val client = OkHttpClient.Builder().build()
 
     @Volatile private var webSocket: WebSocket? = null
     @Volatile private var running = false
@@ -49,6 +51,8 @@ class HostService : Service() {
     @Volatile private var quality = 60
     @Volatile private var frameWidth = 720
     @Volatile private var capturing = false
+    private val encoding = AtomicBoolean(false)
+    private val frameRunnable = Runnable { captureAndSend() }
     private var reconnectDelayMs = 2_000L
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -147,6 +151,7 @@ class HostService : Service() {
             }
             "viewer_left" -> {
                 viewerConnected = false
+                handler.removeCallbacks(frameRunnable)
                 updateNotification("Tersambung ke relay. PIN ${Prefs.hostPin(this)}")
             }
             "settings" -> {
@@ -184,7 +189,11 @@ class HostService : Service() {
     }
 
     private fun scheduleFrame(delayMs: Long) {
-        handler.postDelayed({ captureAndSend() }, delayMs)
+        // Satu loop frame saja: jadwal lama diganti, bukan ditambah.
+        // Tanpa ini tiap ketukan kontrol bisa menambah loop tangkapan
+        // layar baru dan membebani memori HP modem.
+        handler.removeCallbacks(frameRunnable)
+        handler.postDelayed(frameRunnable, delayMs)
     }
 
     private fun captureAndSend() {
@@ -202,8 +211,21 @@ class HostService : Service() {
         capturing = true
         service.capture { bitmap ->
             capturing = false
-            if (bitmap != null && viewerConnected) {
-                ioExecutor.execute { encodeAndSend(bitmap) }
+            if (bitmap != null) {
+                if (viewerConnected && encoding.compareAndSet(false, true)) {
+                    ioExecutor.execute {
+                        try {
+                            encodeAndSend(bitmap)
+                        } finally {
+                            encoding.set(false)
+                        }
+                    }
+                } else {
+                    // Viewer sudah putus atau encode frame sebelumnya
+                    // belum selesai: buang frame ini, jangan antre
+                    // bitmap utuh di memori.
+                    bitmap.recycle()
+                }
             }
             if (viewerConnected) scheduleFrame(1000L / fps)
         }
@@ -240,6 +262,7 @@ class HostService : Service() {
 
     private fun scheduleStatus() {
         handler.postDelayed({
+            webSocket?.send("ping")
             if (viewerConnected) sendStatus()
             if (running) scheduleStatus()
         }, 10_000L)
