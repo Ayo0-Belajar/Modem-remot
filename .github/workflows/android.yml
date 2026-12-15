@@ -16,6 +16,35 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v3
+      - name: Susun ulang folder dari upload HP
+        run: |
+          mkdir -p app/src/main/java/id/modemremote/core
+          mkdir -p app/src/main/java/id/modemremote/features/host
+          mkdir -p app/src/main/java/id/modemremote/features/viewer
+          mkdir -p app/src/main/res/drawable app/src/main/res/layout
+          mkdir -p app/src/main/res/values app/src/main/res/xml
+          mkdir -p gradle/wrapper
+          mv build.gradle app/build.gradle
+          cat > build.gradle <<'EOF'
+          buildscript {
+              ext.kotlin_version = "1.9.22"
+              repositories { google(); mavenCentral() }
+              dependencies {
+                  classpath "com.android.tools.build:gradle:8.2.2"
+                  classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
+              }
+          }
+          EOF
+          mv AndroidManifest.xml app/src/main/
+          mv App.kt MainActivity.kt app/src/main/java/id/modemremote/
+          mv Prefs.kt app/src/main/java/id/modemremote/core/
+          mv BootReceiver.kt DeviceStatus.kt HostService.kt RemoteAccessibilityService.kt app/src/main/java/id/modemremote/features/host/
+          mv ViewerClient.kt app/src/main/java/id/modemremote/features/viewer/
+          mv ic_launcher.xml app/src/main/res/drawable/
+          mv activity_main.xml app/src/main/res/layout/
+          mv colors.xml strings.xml themes.xml app/src/main/res/values/
+          mv accessibility_service_config.xml app/src/main/res/xml/
+          mv gradle-wrapper.jar gradle-wrapper.properties gradle/wrapper/
       - run: chmod +x gradlew && ./gradlew lintDebug assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
