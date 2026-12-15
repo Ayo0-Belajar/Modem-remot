@@ -16,6 +16,8 @@ import java.util.concurrent.Executors
  */
 class RemoteAccessibilityService : AccessibilityService() {
 
+    private val captureExecutor = Executors.newSingleThreadExecutor()
+
     override fun onServiceConnected() {
         instance = this
     }
@@ -25,6 +27,7 @@ class RemoteAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
+        captureExecutor.shutdown()
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -39,12 +42,17 @@ class RemoteAccessibilityService : AccessibilityService() {
     fun capture(onResult: (Bitmap?) -> Unit) {
         takeScreenshot(
             Display.DEFAULT_DISPLAY,
-            Executors.newSingleThreadExecutor(),
+            captureExecutor,
             object : TakeScreenshotCallback {
                 override fun onSuccess(result: ScreenshotResult) {
                     val bitmap = try {
-                        Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
-                            ?.copy(Bitmap.Config.ARGB_8888, false)
+                        val wrapped = Bitmap.wrapHardwareBuffer(
+                            result.hardwareBuffer,
+                            result.colorSpace,
+                        )
+                        val copy = wrapped?.copy(Bitmap.Config.ARGB_8888, false)
+                        wrapped?.recycle()
+                        copy
                     } catch (e: Exception) {
                         null
                     }
