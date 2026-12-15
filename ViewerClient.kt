@@ -3,7 +3,6 @@ package id.modemremote.features.viewer
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
-import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -17,9 +16,9 @@ class ViewerClient(
     private val onMessage: (String) -> Unit,
     private val onDisconnected: () -> Unit,
 ) {
-    private val client = OkHttpClient.Builder()
-        .pingInterval(20, TimeUnit.SECONDS)
-        .build()
+    // Tanpa pingInterval protokol: relay Cloudflare (hibernasi) tidak
+    // membalas ping frame, koneksi putus tiap 20 detik.
+    private val client = OkHttpClient.Builder().build()
     @Volatile private var webSocket: WebSocket? = null
 
     fun connect(relayUrl: String, pin: String) {
