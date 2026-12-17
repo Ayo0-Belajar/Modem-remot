@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+<ScrollView
+    android:id="@+id/mainScroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fillViewport="true">
@@ -167,6 +172,19 @@
                     android:layout_marginTop="8dp"
                     android:text="Belum tersambung."
                     android:textAppearance="?attr/textAppearanceBodyMedium" />
+                <Button
+                    android:id="@+id/btnFullscreen"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:minHeight="48dp"
+                    android:text="Layar Penuh" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Layar Penuh seperti AnyDesk: gambar memenuhi layar dan tidak ikut bergeser. Di dalamnya, ketuk dua jari untuk menyembunyikan/menampilkan tombol."
+                    android:textAppearance="?attr/textAppearanceBodySmall" />
                 <ImageView
                     android:id="@+id/screenImage"
                     android:layout_width="match_parent"
@@ -190,14 +208,14 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="Kecepatan gambar: 2 per detik" />
+                    android:text="Kecepatan gambar: 4 per detik" />
                 <com.google.android.material.slider.Slider
                     android:id="@+id/fpsSlider"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:valueFrom="1"
-                    android:valueTo="5"
-                    android:value="2"
+                    android:valueTo="8"
+                    android:value="4"
                     android:stepSize="1" />
                 <TextView
                     android:id="@+id/qualityLabel"
@@ -238,3 +256,33 @@
         </com.google.android.material.card.MaterialCardView>
     </LinearLayout>
 </ScrollView>
+
+    <!-- Mode layar penuh Viewer: hanya gambar HP modem + bar tombol tipis. -->
+    <FrameLayout
+        android:id="@+id/fullscreenRoot"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#000000"
+        android:visibility="gone">
+        <ImageView
+            android:id="@+id/fullscreenImage"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="Layar HP modem layar penuh. Ketuk atau geser untuk mengontrol. Ketuk dua jari untuk tombol."
+            android:scaleType="fitCenter" />
+        <LinearLayout
+            android:id="@+id/fullscreenBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:background="#66000000"
+            android:orientation="horizontal"
+            android:padding="4dp">
+            <Button android:id="@+id/fsBack" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:alpha="0.85" android:minHeight="44dp" android:text="Kembali" android:textSize="12sp" />
+            <Button android:id="@+id/fsHome" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:alpha="0.85" android:minHeight="44dp" android:text="Home" android:textSize="12sp" />
+            <Button android:id="@+id/fsRecents" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:alpha="0.85" android:minHeight="44dp" android:text="Aplikasi" android:textSize="12sp" />
+            <Button android:id="@+id/fsPower" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:alpha="0.85" android:minHeight="44dp" android:text="Daya" android:textSize="12sp" />
+            <Button android:id="@+id/fsExit" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:alpha="0.85" android:minHeight="44dp" android:text="Keluar" android:textSize="12sp" />
+        </LinearLayout>
+    </FrameLayout>
+</FrameLayout>
