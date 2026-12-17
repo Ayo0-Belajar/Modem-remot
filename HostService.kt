@@ -48,7 +48,7 @@ class HostService : Service() {
     @Volatile private var webSocket: WebSocket? = null
     @Volatile private var running = false
     @Volatile private var viewerConnected = false
-    @Volatile private var fps = 2
+    @Volatile private var fps = 4
     @Volatile private var quality = 60
     @Volatile private var frameWidth = 720
     @Volatile private var capturing = false
@@ -56,6 +56,7 @@ class HostService : Service() {
     private val frameRunnable = Runnable { captureAndSend() }
     private var reconnectDelayMs = 2_000L
     private var captureFailures = 0
+    private var frameDueAt = 0L
     private var lastCaptureErrorAt = 0L
 
     private val fileReceiver = FileTransfer.Receiver(
@@ -181,11 +182,12 @@ class HostService : Service() {
             }
             "viewer_left" -> {
                 viewerConnected = false
+                frameDueAt = 0L
                 handler.removeCallbacks(frameRunnable)
                 updateNotification("Tersambung ke relay. Menunggu Viewer…")
             }
             "settings" -> {
-                fps = json.optInt("fps", fps).coerceIn(1, 5)
+                fps = json.optInt("fps", fps).coerceIn(1, 8)
                 quality = json.optInt("quality", quality).coerceIn(30, 90)
                 frameWidth = json.optInt("width", frameWidth).coerceIn(360, 1080)
             }
@@ -224,21 +226,30 @@ class HostService : Service() {
                 json.optDouble("y2", 0.5).toFloat(),
                 json.optLong("durationMs", 300L),
             )
+            "longpress" -> service.longPress(
+                json.optDouble("x", 0.5).toFloat(),
+                json.optDouble("y", 0.5).toFloat(),
+            )
             "home", "back", "recents", "power", "notifications", "lock" ->
                 service.globalAction(json.optString("action"))
         }
-        if (viewerConnected) scheduleFrame(350L)
+        if (viewerConnected) scheduleFrame(120L)
     }
 
     private fun scheduleFrame(delayMs: Long) {
         // Satu loop frame saja: jadwal lama diganti, bukan ditambah.
         // Tanpa ini tiap ketukan kontrol bisa menambah loop tangkapan
-        // layar baru dan membebani memori HP modem.
+        // layar baru dan membebani memori HP modem. Jadwal yang sudah
+        // lebih cepat tidak diundur oleh segmen drag berikutnya.
+        val due = System.currentTimeMillis() + delayMs
+        if (frameDueAt in 1..due) return
+        frameDueAt = due
         handler.removeCallbacks(frameRunnable)
         handler.postDelayed(frameRunnable, delayMs)
     }
 
     private fun captureAndSend() {
+        frameDueAt = 0L
         if (!running || !viewerConnected || capturing) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             sendError("Tangkapan layar butuh Android 11 ke atas di HP modem.")
