@@ -154,11 +154,17 @@ class MainActivity : AppCompatActivity() {
             sendViewerSettings()
         }
         binding.qualitySlider.addOnChangeListener { _, value, _ ->
-            binding.qualityLabel.text = "Kualitas gambar: ${value.toInt()}"
+            binding.qualityLabel.text = qualityLabelText(value.toInt())
+            sendViewerSettings()
+        }
+        binding.widthSlider.addOnChangeListener { _, value, _ ->
+            binding.widthLabel.text = widthLabelText(value.toInt())
             sendViewerSettings()
         }
 
         binding.fpsLabel.text = fpsLabelText(binding.fpsSlider.value.toInt())
+        binding.qualityLabel.text = qualityLabelText(binding.qualitySlider.value.toInt())
+        binding.widthLabel.text = widthLabelText(binding.widthSlider.value.toInt())
         setupScreenTouch(binding.screenImage)
         setupScreenTouch(binding.fullscreenImage)
         requestNotificationPermission()
@@ -459,8 +465,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun fpsLabelText(fps: Int): String =
-        "Kecepatan gambar: $fps per detik" +
-            if (fps >= 7) " (lebih boros data & baterai HP modem)" else ""
+        "Kecepatan gambar: $fps per detik" + when {
+            fps >= 7 -> " (paling responsif, lebih boros data & baterai HP modem)"
+            fps <= 2 -> " (hemat data & baterai, gerakan patah-patah)"
+            else -> " (seimbang)"
+        }
+
+    private fun qualityLabelText(quality: Int): String =
+        "Kualitas gambar: $quality" + when {
+            quality >= 80 -> " (paling jernih, data lebih besar, kurang responsif)"
+            quality <= 40 -> " (paling ringan & responsif, gambar kurang jernih)"
+            else -> " (seimbang)"
+        }
+
+    private fun widthLabelText(width: Int): String =
+        "Lebar gambar: $width" + when (width) {
+            480 -> " (paling ringan & responsif, teks kecil kurang terbaca)"
+            720 -> " (paling jernih, data lebih besar, kurang responsif)"
+            else -> " (seimbang, disarankan)"
+        }
 
     private fun sendGlobal(action: String) {
         if (!viewerConnected) {
@@ -474,6 +497,7 @@ class MainActivity : AppCompatActivity() {
         viewer?.sendSettings(
             binding.fpsSlider.value.toInt(),
             binding.qualitySlider.value.toInt(),
+            binding.widthSlider.value.toInt(),
         )
     }
 
@@ -519,9 +543,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun appVersionName(): String = try {
-        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.3"
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.4"
     } catch (e: Exception) {
-        "1.3"
+        "1.4"
     }
 
     private fun takePersistable(uri: Uri) {
