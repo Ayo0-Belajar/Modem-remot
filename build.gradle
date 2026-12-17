@@ -8,8 +8,8 @@ android {
         applicationId "id.modemremote"
         minSdk 26
         targetSdk 34
-        versionCode 6
-        versionName "1.4"
+        versionCode 7
+        versionName "1.5"
     }
     // Tanda tangan tetap memakai debug.keystore dari repo, supaya APK
     // build berikutnya bisa ditimpa langsung tanpa hapus aplikasi dulu.
