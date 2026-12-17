@@ -2,24 +2,32 @@ package id.modemremote
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import id.modemremote.core.Prefs
 import id.modemremote.databinding.ActivityMainBinding
 import id.modemremote.features.host.HostService
 import id.modemremote.features.host.RemoteAccessibilityService
 import id.modemremote.features.viewer.ViewerClient
-import kotlin.math.abs
+import kotlin.math.hypot
 import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
@@ -30,7 +38,32 @@ class MainActivity : AppCompatActivity() {
     private var downX = 0f
     private var downY = 0f
     private var downTime = 0L
+    private var frameWidthPx = 0
+    private var frameHeightPx = 0
+    private var lastSentX = 0f
+    private var lastSentY = 0f
+    private var lastSentAt = 0L
+    private var dragging = false
+    private var longPressed = false
+    private val touchHandler = Handler(Looper.getMainLooper())
+    private val longPressRunnable = Runnable {
+        if (!dragging && viewerConnected) {
+            longPressed = true
+            val titik = downView?.let { mapTouch(it, downX, downY) }
+            if (titik != null) {
+                viewer?.sendControl(
+                    JSONObject()
+                        .put("action", "longpress")
+                        .put("x", titik.first.toDouble())
+                        .put("y", titik.second.toDouble()),
+                )
+            }
+        }
+    }
     private var pinVisible = false
+    private var fullscreen = false
+    private var twoFingerTap = false
+    private var downView: View? = null
 
     private val viewerFilePicker = registerForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -95,13 +128,28 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        binding.btnFullscreen.setOnClickListener { enterFullscreen() }
+        binding.fsBack.setOnClickListener { sendGlobal("back") }
+        binding.fsHome.setOnClickListener { sendGlobal("home") }
+        binding.fsRecents.setOnClickListener { sendGlobal("recents") }
+        binding.fsPower.setOnClickListener { sendGlobal("power") }
+        binding.fsExit.setOnClickListener { exitFullscreen() }
+        onBackPressedDispatcher.addCallback(this) {
+            if (fullscreen) {
+                exitFullscreen()
+            } else {
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
+            }
+        }
+
         binding.btnBack.setOnClickListener { sendGlobal("back") }
         binding.btnHome.setOnClickListener { sendGlobal("home") }
         binding.btnRecents.setOnClickListener { sendGlobal("recents") }
         binding.btnPower.setOnClickListener { sendGlobal("power") }
 
         binding.fpsSlider.addOnChangeListener { _, value, _ ->
-            binding.fpsLabel.text = "Kecepatan gambar: ${value.toInt()} per detik"
+            binding.fpsLabel.text = fpsLabelText(value.toInt())
             sendViewerSettings()
         }
         binding.qualitySlider.addOnChangeListener { _, value, _ ->
@@ -109,7 +157,9 @@ class MainActivity : AppCompatActivity() {
             sendViewerSettings()
         }
 
-        setupScreenTouch()
+        binding.fpsLabel.text = fpsLabelText(binding.fpsSlider.value.toInt())
+        setupScreenTouch(binding.screenImage)
+        setupScreenTouch(binding.fullscreenImage)
         requestNotificationPermission()
     }
 
@@ -163,6 +213,7 @@ class MainActivity : AppCompatActivity() {
             viewerConnected = false
             binding.viewerToggle.text = "Sambungkan"
             binding.viewerStatus.text = "Terputus."
+            if (fullscreen) exitFullscreen()
             return
         }
         saveRelayUrl()
@@ -190,6 +241,11 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     viewerConnected = false
                     binding.viewerToggle.text = "Sambungkan"
+                    if (fullscreen) {
+                        exitFullscreen()
+                        binding.viewerStatus.text =
+                            "Koneksi terputus. Keluar dari layar penuh."
+                    }
                 }
             },
         )
@@ -202,7 +258,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showFrame(bitmap: Bitmap) {
+        frameWidthPx = bitmap.width
+        frameHeightPx = bitmap.height
         binding.screenImage.setImageBitmap(bitmap)
+        binding.fullscreenImage.setImageBitmap(bitmap)
         binding.viewerStatus.text = "Tersambung. Ketuk atau geser gambar untuk mengontrol HP modem."
     }
 
@@ -229,40 +288,133 @@ class MainActivity : AppCompatActivity() {
         binding.deviceStatus.text = lines.joinToString("\n")
     }
 
-    private fun setupScreenTouch() {
-        binding.screenImage.setOnTouchListener { view, event ->
+    /**
+     * Petakan titik sentuh di ImageView ke koordinat ternormalisasi
+     * (0..1) pada gambar sebenarnya. Gambar fitCenter berletterbox:
+     * ada pita hitam di sisi yang lebih longgar, jadi koordinat harus
+     * dihitung dari persegi gambar yang tampil, bukan seluruh view.
+     * Sentuhan di pita hitam dijepit ke tepi gambar terdekat.
+     */
+    private fun mapTouch(view: android.view.View, x: Float, y: Float): Pair<Float, Float>? {
+        if (view.width <= 0 || view.height <= 0) return null
+        if (frameWidthPx <= 0 || frameHeightPx <= 0) {
+            return (x / view.width).coerceIn(0f, 1f) to (y / view.height).coerceIn(0f, 1f)
+        }
+        val skala = minOf(
+            view.width.toFloat() / frameWidthPx,
+            view.height.toFloat() / frameHeightPx,
+        )
+        val lebarTampil = frameWidthPx * skala
+        val tinggiTampil = frameHeightPx * skala
+        val kiri = (view.width - lebarTampil) / 2f
+        val atas = (view.height - tinggiTampil) / 2f
+        val nx = ((x - kiri) / lebarTampil).coerceIn(0f, 1f)
+        val ny = ((y - atas) / tinggiTampil).coerceIn(0f, 1f)
+        return nx to ny
+    }
+
+    private fun sendSwipeSegment(x1: Float, y1: Float, x2: Float, y2: Float) {
+        viewer?.sendControl(
+            JSONObject()
+                .put("action", "swipe")
+                .put("x1", x1.toDouble())
+                .put("y1", y1.toDouble())
+                .put("x2", x2.toDouble())
+                .put("y2", y2.toDouble())
+                .put("durationMs", DRAG_SEGMENT_MS),
+        )
+        lastSentX = x2
+        lastSentY = y2
+        lastSentAt = System.currentTimeMillis()
+    }
+
+    private fun setupScreenTouch(imageView: android.widget.ImageView) {
+        imageView.setOnTouchListener { view, event ->
             if (!viewerConnected) return@setOnTouchListener false
             when (event.actionMasked) {
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    // Ketuk dua jari di layar penuh: sembunyi/tampil tombol.
+                    if (fullscreen && event.pointerCount >= 2) {
+                        twoFingerTap = true
+                        dragging = false
+                        touchHandler.removeCallbacks(longPressRunnable)
+                        binding.fullscreenBar.visibility =
+                            if (binding.fullscreenBar.visibility == View.VISIBLE) {
+                                View.GONE
+                            } else {
+                                View.VISIBLE
+                            }
+                    }
+                    true
+                }
                 MotionEvent.ACTION_DOWN -> {
+                    view.parent?.requestDisallowInterceptTouchEvent(true)
+                    downView = view
+                    twoFingerTap = false
                     downX = event.x
                     downY = event.y
                     downTime = event.eventTime
+                    dragging = false
+                    longPressed = false
+                    val titik = mapTouch(view, event.x, event.y)
+                    if (titik != null) {
+                        lastSentX = titik.first
+                        lastSentY = titik.second
+                    }
+                    lastSentAt = 0L
+                    touchHandler.removeCallbacks(longPressRunnable)
+                    touchHandler.postDelayed(longPressRunnable, LONG_PRESS_MS)
                     true
                 }
-                MotionEvent.ACTION_UP -> {
-                    val x1 = (downX / view.width).coerceIn(0f, 1f)
-                    val y1 = (downY / view.height).coerceIn(0f, 1f)
-                    val x2 = (event.x / view.width).coerceIn(0f, 1f)
-                    val y2 = (event.y / view.height).coerceIn(0f, 1f)
-                    val moved = abs(event.x - downX) + abs(event.y - downY)
-                    if (moved < 24f) {
-                        viewer?.sendControl(
-                            JSONObject()
-                                .put("action", "tap")
-                                .put("x", x2.toDouble())
-                                .put("y", y2.toDouble()),
-                        )
-                    } else {
-                        viewer?.sendControl(
-                            JSONObject()
-                                .put("action", "swipe")
-                                .put("x1", x1.toDouble())
-                                .put("y1", y1.toDouble())
-                                .put("x2", x2.toDouble())
-                                .put("y2", y2.toDouble())
-                                .put("durationMs", (event.eventTime - downTime).coerceIn(80L, 1200L)),
-                        )
+                MotionEvent.ACTION_MOVE -> {
+                    val geser = hypot(event.x - downX, event.y - downY)
+                    if (geser > DRAG_THRESHOLD_PX) {
+                        if (!dragging) {
+                            dragging = true
+                            touchHandler.removeCallbacks(longPressRunnable)
+                        }
+                        // Drag berkelanjutan: kirim segmen pendek berkala
+                        // supaya layar HP modem mengikuti jari, bukan
+                        // menunggu jari dilepas.
+                        val sekarang = System.currentTimeMillis()
+                        val titik = mapTouch(view, event.x, event.y)
+                        if (titik != null && sekarang - lastSentAt >= DRAG_THROTTLE_MS) {
+                            val jarak = hypot(titik.first - lastSentX, titik.second - lastSentY)
+                            if (jarak >= DRAG_MIN_DISTANCE) {
+                                sendSwipeSegment(lastSentX, lastSentY, titik.first, titik.second)
+                            }
+                        }
                     }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    touchHandler.removeCallbacks(longPressRunnable)
+                    view.parent?.requestDisallowInterceptTouchEvent(false)
+                    val titik = mapTouch(view, event.x, event.y)
+                    if (event.actionMasked == MotionEvent.ACTION_UP && titik != null &&
+                        !twoFingerTap
+                    ) {
+                        val geser = hypot(event.x - downX, event.y - downY)
+                        if (longPressed) {
+                            // Gestur tahan sudah terkirim saat jari menahan.
+                        } else if (dragging || geser > DRAG_THRESHOLD_PX) {
+                            // Segmen terakhir sampai titik lepas jari.
+                            val jarak = hypot(titik.first - lastSentX, titik.second - lastSentY)
+                            if (jarak >= DRAG_MIN_DISTANCE) {
+                                sendSwipeSegment(lastSentX, lastSentY, titik.first, titik.second)
+                            }
+                        } else {
+                            viewer?.sendControl(
+                                JSONObject()
+                                    .put("action", "tap")
+                                    .put("x", titik.first.toDouble())
+                                    .put("y", titik.second.toDouble()),
+                            )
+                        }
+                    }
+                    dragging = false
+                    longPressed = false
+                    twoFingerTap = false
                     view.performClick()
                     true
                 }
@@ -270,6 +422,44 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+
+    private fun enterFullscreen() {
+        if (!viewerConnected) {
+            toast("Sambungkan Viewer dulu, baru masuk Layar Penuh.")
+            return
+        }
+        fullscreen = true
+        binding.mainScroll.visibility = View.GONE
+        binding.fullscreenRoot.visibility = View.VISIBLE
+        binding.fullscreenBar.visibility = View.VISIBLE
+        // Orientasi mengikuti gambar HP modem; layar HP portrait tetap
+        // portrait, tidak dipaksa landscape.
+        requestedOrientation = if (frameWidthPx > frameHeightPx && frameHeightPx > 0) {
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+        toast("Layar penuh. Ketuk dua jari untuk tombol, Keluar untuk kembali.")
+    }
+
+    private fun exitFullscreen() {
+        fullscreen = false
+        binding.fullscreenRoot.visibility = View.GONE
+        binding.mainScroll.visibility = View.VISIBLE
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        WindowCompat.getInsetsController(window, window.decorView)
+            .show(WindowInsetsCompat.Type.systemBars())
+    }
+
+    private fun fpsLabelText(fps: Int): String =
+        "Kecepatan gambar: $fps per detik" +
+            if (fps >= 7) " (lebih boros data & baterai HP modem)" else ""
 
     private fun sendGlobal(action: String) {
         if (!viewerConnected) {
@@ -328,9 +518,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun appVersionName(): String = try {
-        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.1"
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.3"
     } catch (e: Exception) {
-        "1.1"
+        "1.3"
     }
 
     private fun takePersistable(uri: Uri) {
@@ -347,5 +537,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun toast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    companion object {
+        private const val DRAG_THRESHOLD_PX = 24f
+        private const val DRAG_THROTTLE_MS = 90L
+        private const val DRAG_SEGMENT_MS = 90L
+        private const val DRAG_MIN_DISTANCE = 0.004f
+        private const val LONG_PRESS_MS = 500L
     }
 }
