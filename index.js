@@ -93,11 +93,34 @@ export class RelayRoom extends DurableObject {
       return;
     }
 
+    // Hello duplikat dari socket yang sudah terautentikasi (Viewer
+    // mengirim ulang viewer_hello bila balasan pertama tidak sampai):
+    // balas auth_ok + status lagi, jangan tutup socket, dan jangan
+    // hitung sebagai percobaan PIN baru.
+    if (msg.type === "viewer_hello" && att.role === "viewer") {
+      this.send(ws, { type: "auth_ok" });
+      const hosts = this.socketsByRole(att.pin, "host");
+      this.send(ws, { type: hosts.length ? "host_online" : "host_offline" });
+      for (const host of hosts) this.send(host, { type: "viewer_joined" });
+      return;
+    }
+    if (msg.type === "host_hello" && att.role === "host") {
+      this.send(ws, { type: "auth_ok" });
+      const viewers = this.socketsByRole(att.pin, "viewer");
+      for (const viewer of viewers) this.send(viewer, { type: "host_online" });
+      if (viewers.length > 0) this.send(ws, { type: "viewer_joined" });
+      return;
+    }
+
     if (att.role === "host") {
       for (const viewer of this.socketsByRole(att.pin, "viewer")) {
         try { viewer.send(text); } catch (_) { /* abaikan */ }
       }
-    } else if (att.role === "viewer" && ["control", "settings", "ping"].includes(msg.type)) {
+    } else if (
+      att.role === "viewer" &&
+      ["control", "settings", "ping", "file_start", "file_chunk", "file_end", "file_ack", "file_error"]
+        .includes(msg.type)
+    ) {
       for (const host of this.socketsByRole(att.pin, "host")) {
         try { host.send(text); } catch (_) { /* abaikan */ }
       }
