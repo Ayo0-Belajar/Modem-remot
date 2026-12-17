@@ -12,7 +12,6 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
-import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import id.modemremote.App
@@ -29,6 +28,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.ByteString.Companion.toByteString
 import org.json.JSONObject
 
 /**
@@ -49,8 +49,8 @@ class HostService : Service() {
     @Volatile private var running = false
     @Volatile private var viewerConnected = false
     @Volatile private var fps = 4
-    @Volatile private var quality = 60
-    @Volatile private var frameWidth = 720
+    @Volatile private var quality = 50
+    @Volatile private var frameWidth = 600
     @Volatile private var capturing = false
     private val encoding = AtomicBoolean(false)
     private val frameRunnable = Runnable { captureAndSend() }
@@ -233,7 +233,7 @@ class HostService : Service() {
             "home", "back", "recents", "power", "notifications", "lock" ->
                 service.globalAction(json.optString("action"))
         }
-        if (viewerConnected) scheduleFrame(120L)
+        if (viewerConnected) scheduleFrame(60L)
     }
 
     private fun scheduleFrame(delayMs: Long) {
@@ -259,6 +259,13 @@ class HostService : Service() {
         if (service == null) {
             sendError("Aksesibilitas ModemRemote belum aktif di HP modem.")
             scheduleFrame(2_000L)
+            return
+        }
+        if (encoding.get()) {
+            // Encode/kirim frame sebelumnya belum selesai: lewati frame
+            // ini dan coba lagi sebentar lagi, jangan antre frame basi
+            // dan jangan buang tenaga menangkap layar percuma.
+            scheduleFrame(60L)
             return
         }
         capturing = true
@@ -312,12 +319,15 @@ class HostService : Service() {
             }
             val out = ByteArrayOutputStream()
             scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
-            val frame = JSONObject()
-                .put("type", "frame")
-                .put("w", scaled.width)
-                .put("h", scaled.height)
-                .put("data", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
-            webSocket?.send(frame.toString())
+            // Frame dikirim sebagai pesan WebSocket biner (JPEG mentah),
+            // bukan base64 di JSON: data ~33% lebih kecil, tanpa beban
+            // encode/decode base64 di kedua HP, layar lebih responsif.
+            // Bila antrean kirim socket sudah menumpuk, frame ini sudah
+            // basi saat sampai: buang saja, frame berikutnya lebih baru.
+            val ws = webSocket
+            if (ws != null && ws.queueSize() < MAX_QUEUED_FRAME_BYTES) {
+                ws.send(out.toByteArray().toByteString())
+            }
             if (scaled !== source) scaled.recycle()
         } catch (e: Exception) {
             // Frame berikutnya akan dicoba lagi.
@@ -386,6 +396,7 @@ class HostService : Service() {
 
     companion object {
         private const val NOTIFICATION_ID = 1001
+        private const val MAX_QUEUED_FRAME_BYTES = 256L * 1024L
         const val ACTION_STOP = "id.modemremote.STOP_HOST"
         const val ACTION_SEND_FILE = "id.modemremote.SEND_FILE"
 
