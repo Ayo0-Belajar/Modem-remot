@@ -176,7 +176,12 @@ class MainActivity : AppCompatActivity() {
             onFrame = { bitmap -> runOnUiThread { showFrame(bitmap) } },
             onStatus = { status -> runOnUiThread { showStatus(status) } },
             onMessage = { message ->
-                runOnUiThread { binding.viewerStatus.text = message }
+                runOnUiThread {
+                    binding.viewerStatus.text = message
+                    if (message.contains("auth_ok") || message.contains("host_online")) {
+                        sendViewerSettings()
+                    }
+                }
             },
             onFileMessage = { message ->
                 runOnUiThread { binding.fileStatus.text = message }
@@ -192,7 +197,8 @@ class MainActivity : AppCompatActivity() {
         binding.viewerToggle.text = "Putuskan"
         binding.viewerStatus.text = "Menyambung ke relay…"
         viewer?.connect(Prefs.relayUrl(this), pin)
-        sendViewerSettings()
+        // Settings dikirim setelah auth_ok lewat onMessage, bukan sebelum
+        // socket terbuka: pesan sebelum hello membuat relay menutup socket.
     }
 
     private fun showFrame(bitmap: Bitmap) {
