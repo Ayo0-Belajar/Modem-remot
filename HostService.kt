@@ -189,15 +189,19 @@ class HostService : Service() {
                 frameWidth = json.optInt("width", frameWidth).coerceIn(360, 1080)
             }
             "control" -> handleControl(json)
-            "auth_ok" -> updateNotification(
-                if (viewerConnected) "Viewer sedang melihat layar HP ini."
-                else "Tersambung ke relay. Menunggu Viewer…",
-            )
+            "auth_ok" -> {
+                val teks = if (viewerConnected) {
+                    "Viewer sedang melihat layar HP ini."
+                } else {
+                    "Tersambung ke relay. Menunggu Viewer…"
+                }
+                updateNotification(teks)
+            }
             "error" -> updateNotification(
                 "Relay: ${json.optString("message", "terjadi kesalahan")}",
             )
-            else -> fileReceiver.handle(json)
             "ping" -> webSocket?.send(JSONObject().put("type", "pong").toString())
+            else -> fileReceiver.handle(json)
         }
     }
 
