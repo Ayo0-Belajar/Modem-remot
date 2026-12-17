@@ -5,7 +5,10 @@ import android.accessibilityservice.GestureDescription
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.os.Build
+import android.content.Context
+import android.graphics.Point
 import android.view.Display
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import androidx.annotation.RequiresApi
 import java.util.concurrent.Executors
@@ -17,6 +20,15 @@ import java.util.concurrent.Executors
 class RemoteAccessibilityService : AccessibilityService() {
 
     private val captureExecutor = Executors.newSingleThreadExecutor()
+
+    // Ukuran bitmap tangkapan layar terakhir. Bitmap takeScreenshot
+    // mencakup display penuh termasuk status/navigation bar, dan
+    // koordinat gestur Aksesibilitas juga koordinat display penuh.
+    // resources.displayMetrics.heightPixels TIDAK termasuk navigation
+    // bar, jadi memakainya membuat tap makin meleset ke atas makin ke
+    // bawah layar (nol di atas, maksimum di bawah).
+    @Volatile private var lastBitmapWidth = 0
+    @Volatile private var lastBitmapHeight = 0
 
     // Antre gestur: segmen drag pendek dari Viewer dieksekusi satu per
     // satu berurutan, tidak saling menimpa. Antre dibatasi; segmen
@@ -40,7 +52,33 @@ class RemoteAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
+    /**
+     * Ukuran acuan gestur: ukuran bitmap tangkapan layar terakhir agar
+     * sama persis dengan gambar yang dilihat Viewer. Sebelum frame
+     * pertama, pakai ukuran display sebenarnya (termasuk navigation
+     * bar), bukan displayMetrics mentah.
+     */
     fun screenSize(): Pair<Int, Int> {
+        if (lastBitmapWidth > 0 && lastBitmapHeight > 0) {
+            return lastBitmapWidth to lastBitmapHeight
+        }
+        return realDisplaySize()
+    }
+
+    private fun realDisplaySize(): Pair<Int, Int> {
+        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = wm.maximumWindowMetrics.bounds
+            if (bounds.width() > 0 && bounds.height() > 0) {
+                return bounds.width() to bounds.height()
+            }
+        }
+        @Suppress("DEPRECATION")
+        val display = wm.defaultDisplay
+        val point = Point()
+        @Suppress("DEPRECATION")
+        display?.getRealSize(point)
+        if (point.x > 0 && point.y > 0) return point.x to point.y
         val metrics = resources.displayMetrics
         return metrics.widthPixels to metrics.heightPixels
     }
@@ -65,6 +103,10 @@ class RemoteAccessibilityService : AccessibilityService() {
                         null
                     }
                     result.hardwareBuffer.close()
+                    if (bitmap != null) {
+                        lastBitmapWidth = bitmap.width
+                        lastBitmapHeight = bitmap.height
+                    }
                     onResult(bitmap)
                 }
 
