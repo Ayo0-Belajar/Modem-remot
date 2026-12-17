@@ -80,7 +80,24 @@ export class RelayRoom extends DurableObject {
   }
 
   async webSocketMessage(ws, message) {
-    const text = typeof message === "string" ? message : new TextDecoder().decode(message);
+    // Frame layar dikirim Host sebagai pesan biner (JPEG mentah, tanpa
+    // base64) agar data ~33% lebih kecil dan lebih responsif. Teruskan
+    // apa adanya hanya dari Host terautentikasi ke Viewer room yang sama;
+    // pesan biner dari Viewer/belum auth diabaikan dengan aman.
+    if (typeof message !== "string") {
+      const att = ws.deserializeAttachment() || {};
+      if (message.byteLength > MAX_FRAME_BYTES) {
+        ws.close(4002, "pesan terlalu besar");
+        return;
+      }
+      if (att.role === "host" && att.pin) {
+        for (const viewer of this.socketsByRole(att.pin, "viewer")) {
+          try { viewer.send(message); } catch (_) { /* abaikan */ }
+        }
+      }
+      return;
+    }
+    const text = message;
     if (text.length > MAX_FRAME_BYTES) { ws.close(4002, "pesan terlalu besar"); return; }
     let msg;
     try { msg = JSON.parse(text); } catch (_) { return; }
