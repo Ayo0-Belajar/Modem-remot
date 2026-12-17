@@ -10,7 +10,7 @@ object Prefs {
     private const val KEY_SECRET = "host_secret"
     private const val KEY_RELAY = "relay_url"
     private const val KEY_ENABLED = "host_enabled"
-    const val DEFAULT_RELAY = "wss://modemremote-relay.contoh.workers.dev/ws"
+    const val DEFAULT_RELAY = "wss://modem-remot.safetyf011.workers.dev/ws"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
