@@ -18,10 +18,10 @@ import androidx.core.content.ContextCompat
 import id.modemremote.App
 import id.modemremote.MainActivity
 import id.modemremote.R
+import id.modemremote.core.FileTransfer
 import id.modemremote.core.Prefs
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -54,6 +54,16 @@ class HostService : Service() {
     private val encoding = AtomicBoolean(false)
     private val frameRunnable = Runnable { captureAndSend() }
     private var reconnectDelayMs = 2_000L
+    private var captureFailures = 0
+    private var lastCaptureErrorAt = 0L
+
+    private val fileReceiver = FileTransfer.Receiver(
+        context = this,
+        send = { text -> webSocket?.send(text) == true },
+        onProgress = { updateNotification(it) },
+        onDone = { updateNotification(it) },
+        onError = { updateNotification(it) },
+    )
     private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -72,6 +82,24 @@ class HostService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_SEND_FILE) {
+            val uri = intent.data
+            if (uri != null) {
+                ioExecutor.execute {
+                    FileTransfer.sendFile(
+                        context = this,
+                        uri = uri,
+                        send = { text -> webSocket?.send(text) == true },
+                        onProgress = { updateNotification(it) },
+                        onDone = { updateNotification(it) },
+                        onError = { updateNotification(it) },
+                    )
+                }
+            } else {
+                updateNotification("File untuk dikirim tidak ditemukan.")
+            }
+            return START_STICKY
+        }
         if (intent?.action == ACTION_STOP) {
             Prefs.setHostEnabled(this, false)
             stopSelf()
@@ -110,7 +138,7 @@ class HostService : Service() {
                     .put("secret", Prefs.hostSecret(this@HostService))
                     .put("deviceName", "${Build.MANUFACTURER} ${Build.MODEL}")
                 ws.send(hello.toString())
-                updateNotification("Tersambung ke relay. PIN ${Prefs.hostPin(this@HostService)}")
+                updateNotification("Tersambung ke relay. Menunggu Viewer…")
             }
 
             override fun onMessage(ws: WebSocket, text: String) {
@@ -119,19 +147,20 @@ class HostService : Service() {
 
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
                 viewerConnected = false
-                scheduleReconnect()
+                val http = response?.let { " (HTTP ${it.code})" } ?: ""
+                scheduleReconnect("gagal: ${t.message ?: t.javaClass.simpleName}$http")
             }
 
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
                 viewerConnected = false
-                scheduleReconnect()
+                scheduleReconnect("ditutup relay ($code $reason)")
             }
         })
     }
 
-    private fun scheduleReconnect() {
+    private fun scheduleReconnect(reason: String = "terputus") {
         if (!running) return
-        updateNotification("Koneksi relay terputus. Menyambung ulang…")
+        updateNotification("Koneksi relay $reason. Menyambung ulang…")
         handler.postDelayed({ connect() }, reconnectDelayMs)
         reconnectDelayMs = (reconnectDelayMs * 2).coerceAtMost(60_000L)
     }
@@ -152,7 +181,7 @@ class HostService : Service() {
             "viewer_left" -> {
                 viewerConnected = false
                 handler.removeCallbacks(frameRunnable)
-                updateNotification("Tersambung ke relay. PIN ${Prefs.hostPin(this)}")
+                updateNotification("Tersambung ke relay. Menunggu Viewer…")
             }
             "settings" -> {
                 fps = json.optInt("fps", fps).coerceIn(1, 5)
@@ -160,6 +189,14 @@ class HostService : Service() {
                 frameWidth = json.optInt("width", frameWidth).coerceIn(360, 1080)
             }
             "control" -> handleControl(json)
+            "auth_ok" -> updateNotification(
+                if (viewerConnected) "Viewer sedang melihat layar HP ini."
+                else "Tersambung ke relay. Menunggu Viewer…",
+            )
+            "error" -> updateNotification(
+                "Relay: ${json.optString("message", "terjadi kesalahan")}",
+            )
+            else -> fileReceiver.handle(json)
             "ping" -> webSocket?.send(JSONObject().put("type", "pong").toString())
         }
     }
@@ -211,6 +248,19 @@ class HostService : Service() {
         capturing = true
         service.capture { bitmap ->
             capturing = false
+            if (bitmap == null) {
+                captureFailures++
+                val now = System.currentTimeMillis()
+                if (viewerConnected && captureFailures >= 3 && now - lastCaptureErrorAt > 30_000L) {
+                    lastCaptureErrorAt = now
+                    sendError(
+                        "Tangkapan layar HP modem gagal $captureFailures kali berturut-turut. " +
+                            "Periksa Aksesibilitas ModemRemote Kontrol Layar di HP modem.",
+                    )
+                }
+            } else {
+                captureFailures = 0
+            }
             if (bitmap != null) {
                 if (viewerConnected && encoding.compareAndSet(false, true)) {
                     ioExecutor.execute {
@@ -321,6 +371,20 @@ class HostService : Service() {
     companion object {
         private const val NOTIFICATION_ID = 1001
         const val ACTION_STOP = "id.modemremote.STOP_HOST"
+        const val ACTION_SEND_FILE = "id.modemremote.SEND_FILE"
+
+        /**
+         * MainActivity memilih file lewat SAF lalu menyerahkan URI-nya ke
+         * service ini. Izin baca URI diteruskan lewat flag intent dan
+         * izin persisten yang diambil MainActivity, tanpa izin storage luas.
+         */
+        fun sendFile(context: Context, uri: android.net.Uri) {
+            val intent = Intent(context, HostService::class.java)
+                .setAction(ACTION_SEND_FILE)
+                .setData(uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            ContextCompat.startForegroundService(context, intent)
+        }
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(
