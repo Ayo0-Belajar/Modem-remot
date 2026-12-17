@@ -64,6 +64,11 @@ object DeviceStatus {
         json.put("androidVersion", Build.VERSION.RELEASE ?: "")
         json.put("deviceModel", "${Build.MANUFACTURER} ${Build.MODEL}")
         json.put("accessibilityOn", RemoteAccessibilityService.isRunning())
+        RemoteAccessibilityService.instance?.let { service ->
+            val (screenW, screenH) = service.screenSize()
+            json.put("screenW", screenW)
+            json.put("screenH", screenH)
+        }
         return json
     }
 
