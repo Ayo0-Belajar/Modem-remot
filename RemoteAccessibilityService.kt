@@ -18,6 +18,12 @@ class RemoteAccessibilityService : AccessibilityService() {
 
     private val captureExecutor = Executors.newSingleThreadExecutor()
 
+    // Antre gestur: segmen drag pendek dari Viewer dieksekusi satu per
+    // satu berurutan, tidak saling menimpa. Antre dibatasi; segmen
+    // tertua dibuang bila Viewer mengirim lebih cepat dari eksekusi.
+    private val gestureQueue = ArrayDeque<Pair<Path, Long>>()
+    private var gestureRunning = false
+
     override fun onServiceConnected() {
         instance = this
     }
@@ -27,6 +33,8 @@ class RemoteAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
+        gestureQueue.clear()
+        gestureRunning = false
         captureExecutor.shutdown()
         if (instance === this) instance = null
         super.onDestroy()
@@ -79,14 +87,55 @@ class RemoteAccessibilityService : AccessibilityService() {
             moveTo(x1 * w, y1 * h)
             lineTo(x2 * w, y2 * h)
         }
-        dispatch(path, durationMs.coerceIn(80L, 1500L))
+        dispatch(path, durationMs.coerceIn(30L, 1500L))
+    }
+
+    /** Tekan lama di satu titik (mis. membuka menu konteks). */
+    fun longPress(xRatio: Float, yRatio: Float) {
+        val (w, h) = screenSize()
+        val path = Path().apply { moveTo(xRatio * w, yRatio * h) }
+        dispatch(path, 650L)
     }
 
     private fun dispatch(path: Path, durationMs: Long) {
+        synchronized(gestureQueue) {
+            if (gestureQueue.size >= MAX_QUEUED_GESTURES) {
+                gestureQueue.removeFirst()
+            }
+            gestureQueue.addLast(path to durationMs)
+            if (gestureRunning) return
+            gestureRunning = true
+        }
+        dispatchNext()
+    }
+
+    private fun dispatchNext() {
+        val berikut = synchronized(gestureQueue) {
+            if (gestureQueue.isEmpty()) {
+                gestureRunning = false
+                null
+            } else {
+                gestureQueue.removeFirst()
+            }
+        } ?: return
+        val (path, durationMs) = berikut
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs))
             .build()
-        dispatchGesture(gesture, null, null)
+        val terkirim = dispatchGesture(
+            gesture,
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    dispatchNext()
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    dispatchNext()
+                }
+            },
+            null,
+        )
+        if (!terkirim) dispatchNext()
     }
 
     fun globalAction(name: String): Boolean {
@@ -107,6 +156,8 @@ class RemoteAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        private const val MAX_QUEUED_GESTURES = 16
+
         @Volatile
         var instance: RemoteAccessibilityService? = null
             private set
