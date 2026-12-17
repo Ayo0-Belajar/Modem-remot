@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.MotionEvent
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -29,6 +30,35 @@ class MainActivity : AppCompatActivity() {
     private var downX = 0f
     private var downY = 0f
     private var downTime = 0L
+    private var pinVisible = false
+
+    private val viewerFilePicker = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            takePersistable(uri)
+            if (viewerConnected) {
+                binding.fileStatus.text = "Menyiapkan file untuk dikirim…"
+                viewer?.sendFile(uri)
+            } else {
+                toast("Sambungkan Viewer dulu sebelum mengirim file.")
+            }
+        }
+    }
+
+    private val hostFilePicker = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            takePersistable(uri)
+            if (Prefs.hostEnabled(this)) {
+                binding.hostFileStatus.text = "Menyiapkan file untuk dikirim ke Viewer…"
+                HostService.sendFile(this, uri)
+            } else {
+                toast("Nyalakan Host dulu sebelum mengirim file.")
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,7 +66,8 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         binding.relayUrl.setText(Prefs.relayUrl(this))
-        binding.hostPin.text = "PIN HP ini: ${Prefs.hostPin(this)}"
+        binding.appVersion.text = "Versi ${appVersionName()}"
+        showHostPin()
         refreshHostUi()
 
         binding.hostToggle.setOnClickListener { toggleHost() }
@@ -45,6 +76,24 @@ class MainActivity : AppCompatActivity() {
         }
         binding.batteryButton.setOnClickListener { requestBatteryExemption() }
         binding.viewerToggle.setOnClickListener { toggleViewer() }
+        binding.pinToggle.setOnClickListener {
+            pinVisible = !pinVisible
+            showHostPin()
+        }
+        binding.viewerSendFile.setOnClickListener {
+            if (viewerConnected) {
+                viewerFilePicker.launch(arrayOf("*/*"))
+            } else {
+                toast("Sambungkan Viewer dulu sebelum mengirim file.")
+            }
+        }
+        binding.hostSendFile.setOnClickListener {
+            if (Prefs.hostEnabled(this)) {
+                hostFilePicker.launch(arrayOf("*/*"))
+            } else {
+                toast("Nyalakan Host dulu sebelum mengirim file.")
+            }
+        }
 
         binding.btnBack.setOnClickListener { sendGlobal("back") }
         binding.btnHome.setOnClickListener { sendGlobal("home") }
@@ -103,7 +152,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             Prefs.setHostEnabled(this, true)
             HostService.start(this)
-            toast("Host dinyalakan. PIN ${Prefs.hostPin(this)}")
+            toast("Host dinyalakan.")
         }
         refreshHostUi()
     }
@@ -123,10 +172,14 @@ class MainActivity : AppCompatActivity() {
             return
         }
         viewer = ViewerClient(
+            context = this,
             onFrame = { bitmap -> runOnUiThread { showFrame(bitmap) } },
             onStatus = { status -> runOnUiThread { showStatus(status) } },
             onMessage = { message ->
                 runOnUiThread { binding.viewerStatus.text = message }
+            },
+            onFileMessage = { message ->
+                runOnUiThread { binding.fileStatus.text = message }
             },
             onDisconnected = {
                 runOnUiThread {
@@ -255,6 +308,34 @@ class MainActivity : AppCompatActivity() {
                 arrayOf(Manifest.permission.POST_NOTIFICATIONS),
                 10,
             )
+        }
+    }
+
+    private fun showHostPin() {
+        // PIN default tersembunyi agar aman saat screenshot dibagikan.
+        binding.hostPin.text = if (pinVisible) {
+            "PIN HP ini: ${Prefs.hostPin(this)}"
+        } else {
+            "PIN HP ini: ••••••"
+        }
+        binding.pinToggle.text = if (pinVisible) "Sembunyikan PIN" else "Lihat PIN"
+    }
+
+    private fun appVersionName(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.1"
+    } catch (e: Exception) {
+        "1.1"
+    }
+
+    private fun takePersistable(uri: Uri) {
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+        } catch (e: Exception) {
+            // Sebagian penyedia file tidak menawarkan izin persisten;
+            // izin sementara dari intent tetap cukup untuk kiriman ini.
         }
     }
 
