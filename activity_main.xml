@@ -24,6 +24,14 @@
             android:text="Remot HP modem milik sendiri dari mana saja, tanpa VPN. Semua sesi terlihat dan hanya berjalan dengan izin Anda."
             android:textAppearance="?attr/textAppearanceBodyMedium" />
 
+        <TextView
+            android:id="@+id/appVersion"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:text="Versi 1.1"
+            android:textAppearance="?attr/textAppearanceBodySmall" />
+
         <com.google.android.material.textfield.TextInputLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -56,6 +64,14 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:textAppearance="?attr/textAppearanceHeadlineSmall" />
+                <Button
+                    android:id="@+id/pinToggle"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:minHeight="48dp"
+                    android:text="Lihat PIN" />
                 <TextView
                     android:id="@+id/hostStatus"
                     android:layout_width="match_parent"
@@ -86,6 +102,21 @@
                     android:layout_marginTop="8dp"
                     android:minHeight="48dp"
                     android:text="Izinkan Jalan di Latar Belakang" />
+                <Button
+                    android:id="@+id/hostSendFile"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:minHeight="48dp"
+                    android:text="Kirim File ke Viewer" />
+                <TextView
+                    android:id="@+id/hostFileStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="File dari Viewer tersimpan di Downloads/ModemRemote. Batas kirim 50 MB."
+                    android:textAppearance="?attr/textAppearanceBodySmall" />
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -188,6 +219,21 @@
                     android:layout_marginTop="8dp"
                     android:text="Status HP modem akan muncul di sini."
                     android:textAppearance="?attr/textAppearanceBodyMedium" />
+                <Button
+                    android:id="@+id/viewerSendFile"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:minHeight="48dp"
+                    android:text="Kirim File ke HP Modem" />
+                <TextView
+                    android:id="@+id/fileStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="File dari HP modem tersimpan di Downloads/ModemRemote. Batas kirim 50 MB."
+                    android:textAppearance="?attr/textAppearanceBodySmall" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
     </LinearLayout>
