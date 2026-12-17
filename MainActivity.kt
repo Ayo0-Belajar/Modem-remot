@@ -292,6 +292,9 @@ class MainActivity : AppCompatActivity() {
             lines += "Menyala sejak: ${status.optLong("uptimeMinutes")} menit"
         }
         lines += "Aksesibilitas: ${if (status.optBoolean("accessibilityOn")) "aktif" else "belum aktif"}"
+        if (status.has("screenW") && status.has("screenH")) {
+            lines += "Ukuran layar HP modem: ${status.optInt("screenW")} x ${status.optInt("screenH")}"
+        }
         binding.deviceStatus.text = lines.joinToString("\n")
     }
 
@@ -543,9 +546,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun appVersionName(): String = try {
-        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.4"
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.5"
     } catch (e: Exception) {
-        "1.4"
+        "1.5"
     }
 
     private fun takePersistable(uri: Uri) {
