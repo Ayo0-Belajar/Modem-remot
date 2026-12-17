@@ -15,6 +15,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.ByteString
 import org.json.JSONObject
 
 class ViewerClient(
@@ -68,6 +69,18 @@ class ViewerClient(
                 ws.send("ping")
                 onMessage("Menyambung ke HP modem… (menunggu balasan relay)")
                 scheduleHelloRetry(ws)
+            }
+
+            override fun onMessage(ws: WebSocket, bytes: ByteString) {
+                // Frame biner dari Host: JPEG mentah, langsung decode
+                // tanpa base64. Frame JSON lama tetap diterima di bawah
+                // agar Viewer baru tetap cocok dengan Host lama.
+                lastMessageType = "frame"
+                markAuthenticated()
+                val bitmap = BitmapFactory.decodeByteArray(
+                    bytes.toByteArray(), 0, bytes.size,
+                )
+                if (bitmap != null) onFrame(bitmap)
             }
 
             override fun onMessage(ws: WebSocket, text: String) {
@@ -192,13 +205,13 @@ class ViewerClient(
         webSocket?.send(json.put("type", "control").toString())
     }
 
-    fun sendSettings(fps: Int, quality: Int) {
+    fun sendSettings(fps: Int, quality: Int, width: Int) {
         webSocket?.send(
             JSONObject()
                 .put("type", "settings")
                 .put("fps", fps)
                 .put("quality", quality)
-                .put("width", 720)
+                .put("width", width)
                 .toString(),
         )
     }
