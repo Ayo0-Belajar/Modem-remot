@@ -24,6 +24,7 @@ import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -42,7 +43,7 @@ class HostService : Service() {
     // Tanpa pingInterval protokol: relay Cloudflare (hibernasi) tidak
     // membalas ping frame, koneksi putus tiap 20 detik. Heartbeat teks
     // "ping" di scheduleStatus yang dijawab otomatis "pong" oleh relay.
-    private val client = OkHttpClient.Builder().build()
+    private val client = OkHttpClient.Builder().protocols(listOf(Protocol.HTTP_1_1)).build()
 
     @Volatile private var webSocket: WebSocket? = null
     @Volatile private var running = false
