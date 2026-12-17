@@ -45,6 +45,7 @@ jobs:
           mv colors.xml strings.xml themes.xml app/src/main/res/values/
           mv accessibility_service_config.xml app/src/main/res/xml/
           mv gradle-wrapper.jar gradle-wrapper.properties gradle/wrapper/
+          if [ -f debug.keystore ]; then mv debug.keystore app/debug.keystore; fi
       - run: chmod +x gradlew && ./gradlew lintDebug assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
