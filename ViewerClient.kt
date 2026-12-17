@@ -10,6 +10,7 @@ import android.util.Base64
 import id.modemremote.core.FileTransfer
 import java.util.concurrent.Executors
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -27,7 +28,9 @@ class ViewerClient(
     private val appContext = context.applicationContext
     // Tanpa pingInterval protokol: relay Cloudflare (hibernasi) tidak
     // membalas ping frame, koneksi putus tiap 20 detik.
-    private val client = OkHttpClient.Builder().build()
+    private val client = OkHttpClient.Builder()
+        .protocols(listOf(Protocol.HTTP_1_1))
+        .build()
     private val handler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
     @Volatile private var webSocket: WebSocket? = null
@@ -62,11 +65,19 @@ class ViewerClient(
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
                 sendHello(ws)
+                ws.send("ping")
                 onMessage("Menyambung ke HP modem… (menunggu balasan relay)")
                 scheduleHelloRetry(ws)
             }
 
             override fun onMessage(ws: WebSocket, text: String) {
+                if (text == "pong") {
+                    lastMessageType = "pong"
+                    if (!authenticated) {
+                        onMessage("Relay membalas ping (pong), menunggu auth…")
+                    }
+                    return
+                }
                 val json = try {
                     JSONObject(text)
                 } catch (e: Exception) {
